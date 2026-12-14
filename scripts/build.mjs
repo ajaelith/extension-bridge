@@ -12,7 +12,7 @@ for (const firefox of [false, true]) {
   }
   const manifest = {
     manifest_version: 3,
-    version: "0.1.0",
+    version: "0.1.1",
     name: "Browser Bridge",
     description: "Control a shared browser tab from local agents.",
     icons,

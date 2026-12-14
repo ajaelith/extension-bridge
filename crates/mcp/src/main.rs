@@ -58,7 +58,7 @@ fn main() -> io::Result<()> {
         let Some(id) = q.get("id") else { continue };
         let result = match q["method"].as_str() {
             Some("initialize") => {
-                json!({"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"browser-bridge","version":"0.1.0"}})
+                json!({"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"browser-bridge","version":"0.1.1"}})
             }
             Some("ping") => json!({}),
             Some("tools/list") => list(),

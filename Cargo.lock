@@ -19,7 +19,7 @@ dependencies = [
 
 [[package]]
 name = "bridge"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bridge-client",
  "bridge-protocol",
@@ -28,7 +28,7 @@ dependencies = [
 
 [[package]]
 name = "bridge-client"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bridge-protocol",
  "rustix",
@@ -37,7 +37,7 @@ dependencies = [
 
 [[package]]
 name = "bridge-mcp"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bridge-client",
  "bridge-protocol",
@@ -46,7 +46,7 @@ dependencies = [
 
 [[package]]
 name = "bridge-native-host"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bridge-protocol",
  "serde_json",
@@ -55,7 +55,7 @@ dependencies = [
 
 [[package]]
 name = "bridge-protocol"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "hex",
  "hmac",
