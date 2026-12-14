@@ -1,0 +1,15 @@
+{
+  "browser.status": {},
+  "browser.capabilities": {},
+  "tabs.list": {},
+  "tabs.create": { "url": "string" },
+  "tabs.close": {},
+  "page.navigate": { "url": "string" },
+  "page.snapshot": { "offset": "optional-number" },
+  "page.screenshot": {},
+  "page.wait": { "text": "string" },
+  "page.select": { "ref": "string", "value": "string" },
+  "page.fill": { "ref": "string", "value": "string" },
+  "page.click": { "ref": "string" },
+  "page.scroll": { "dy": "number" }
+}

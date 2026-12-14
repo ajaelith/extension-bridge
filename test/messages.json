@@ -1,0 +1,11 @@
+[
+ [true,{"jsonrpc":"2.0","id":"a","method":"page.select","params":{"ref":"element","value":"Books"}}],
+ [true,{"jsonrpc":"2.0","id":"b","method":"page.snapshot","params":{}}],
+ [true,{"jsonrpc":"2.0","id":"c","method":"page.scroll","params":{"dy":-100}}],
+ [false,{"jsonrpc":"2.0","method":"page.click","params":{"ref":"r"}}],
+ [false,{"jsonrpc":"2.0","id":"d","method":"page.fill","params":{"ref":"r"}}],
+ [false,{"jsonrpc":"2.0","id":"e","method":"page.snapshot","params":{"offset":-1}}],
+ [false,{"jsonrpc":"2.0","id":"f","method":"page.scroll","params":{"dy":2001}}],
+ [false,{"jsonrpc":"2.0","id":"g","method":"browser.status","params":{"unknown":1}}],
+ [false,{"jsonrpc":"2.0","id":"h","method":"invalid","params":{}}]
+]

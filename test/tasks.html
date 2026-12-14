@@ -1,0 +1,50 @@
+<!doctype html> <meta charset="utf-8" /><title>Local task set</title>
+<style>
+  body {
+    font: 16px/1.5 system-ui;
+    color: #142b3b;
+    margin: 3em auto;
+    max-width: 620px;
+  }
+  input,
+  button,
+  select {
+    font: inherit;
+    margin: 4px;
+    padding: 6px;
+  }
+  label {
+    display: block;
+  }
+</style>
+<h1>Practice tasks</h1>
+<label
+  >Destination
+  <select>
+    <option>Choose</option>
+    <option>Helli</option>
+    <option>Ferne</option>
+    <option>Betty</option>
+  </select></label
+>
+<label>Name <input type="text" /></label>
+<button>no</button><button>Ok</button><button>okay</button> <button>ONE</button
+><button>TWO</button>
+<button disabled>Unavailable</button>
+<button hidden>Hidden</button>
+<button inert>Inert</button>
+<button style="visibility: hidden">Invisible</button>
+<output role="status">Waiting</output>
+<script>
+  const output = document.querySelector("output");
+  function record(text) {
+    output.textContent = text;
+    fetch("/event?" + encodeURIComponent(text));
+  }
+  document.querySelector("input").onchange = (e) =>
+    record("entered " + e.target.value);
+  document.querySelector("select").onchange = (e) =>
+    record("chose " + e.target.value);
+  for (const b of document.querySelectorAll("button"))
+    b.onclick = () => record("clicked " + b.textContent);
+</script>

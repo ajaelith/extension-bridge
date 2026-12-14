@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Browser Bridge</title>
+  <link rel="stylesheet" href="panel.css" />
+  <header class="row">
+    <h1>
+      <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+        <rect width="32" height="32" rx="10" fill="#006757" />
+        <path
+          d="M6 22V12m20 10V12M6 16Q16 2 26 16M10 22v-6m12 6v-6M4 22h24"
+          stroke="#c5ffeb"
+          fill="none"
+          stroke-width="2"
+          stroke-linecap="round"
+        /></svg
+      >Browser Bridge
+    </h1>
+    <button
+      id="settings"
+      title="Listener settings"
+      aria-label="Listener settings"
+      class="icon"
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M3 7h4m4 0h10M3 17h10m4 0h4" />
+        <circle cx="9" cy="7" r="2.5" />
+        <circle cx="15" cy="17" r="2.5" />
+      </svg>
+    </button>
+  </header>
+  <main>
+    <section id="server">
+      <svg
+        aria-hidden="true"
+        id="bridge"
+        viewBox="0 0 340 106"
+        preserveAspectRatio="none"
+      >
+        <path
+          d="M106 92Q179 86 223 26Q279 88 340 65M150 95Q210 89 265 44Q310 89 355 82"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.4"
+        />
+        <path
+          d="M223 19v90m42-72v76M117 98l223-10M189 61v34m17-49v48m34-52v51m12-40v38m29-20v19m17-18v18m18-20v19"
+          stroke="currentColor"
+        />
+        <circle cx="223" cy="20" r="3" fill="currentColor" />
+        <circle cx="265" cy="38" r="2.5" fill="currentColor" />
+      </svg>
+      <div class="row">
+        <div>
+          <small>Local server</small>
+          <div class="status">
+            <i></i><strong id="state" role="status">Off</strong>
+          </div>
+        </div>
+        <button
+          aria-label="Local server"
+          aria-checked="false"
+          role="switch"
+          id="toggle"
+          disabled
+        ></button>
+      </div>
+      <div class="row meta">
+        <code id="endpoint"></code><span id="auth"></span>
+      </div>
+    </section>
+    <div id="instance" hidden>
+      <span>Instance <code id="label"></code></span
+      ><button class="link" id="reveal" hidden>View token</button>
+    </div>
+    <p id="notice" role="status"></p>
+    <section id="off">
+      <h2>Start a session</h2>
+      <ol>
+        <li>
+          <strong>Turn on the local server</strong>
+          <p>Start the companion on this computer.</p>
+        </li>
+        <li>
+          <strong>Connect your client</strong>
+          <p>Check the pairing code in both places.</p>
+        </li>
+        <li>
+          <strong>Share a tab</strong>
+          <p>Review each action before it runs.</p>
+        </li>
+      </ol>
+    </section>
+    <section id="waiting" hidden>
+      <small>Next step</small>
+      <h2>Waiting for a client</h2>
+      <p>Open your MCP client or run this command in a terminal.</p>
+      <code id="command"></code>
+      <p id="tokenHint">Set BRIDGE_TOKEN in the client environment first.</p>
+    </section>
+    <section id="pair" hidden>
+      <small id="connection">Connection request</small>
+      <h2>Check the pairing code</h2>
+      <code id="phrase"></code>
+      <p>Connect only if this matches your local client.</p>
+      <div class="actions">
+        <button id="reject">Decline</button
+        ><button class="primary" id="confirm">Connect</button>
+      </div>
+    </section>
+    <section id="client" hidden>
+      <div class="row">
+        <strong class="status"
+          ><i></i><span id="clientName">Client connected</span></strong
+        ><button class="link" id="disconnect">Disconnect</button>
+      </div>
+      <div class="row tab">
+        <span id="origin"></span
+        ><button id="share" class="primary">Share this tab</button
+        ><button id="unshare">Unshare</button>
+      </div>
+    </section>
+    <section id="review" hidden>
+      <small>Review request</small>
+      <h2 id="method"></h2>
+      <p id="details"></p>
+      <div id="preview"></div>
+      <div class="actions">
+        <button id="deny">Deny</button
+        ><button class="primary" id="allow">Allow once</button>
+      </div>
+    </section>
+    <footer id="footer">
+      Closing this panel keeps the server running.<br />Use the switch above to
+      stop it.
+    </footer>
+  </main>
+  <dialog id="preferences" aria-labelledby="prefTitle">
+    <form id="options">
+      <div class="row">
+        <h2 id="prefTitle">Listener settings</h2>
+        <button
+          class="icon"
+          type="button"
+          id="close"
+          aria-label="Close settings"
+        >
+          ×
+        </button>
+      </div>
+      <p id="locked">Stop the server to change settings.</p>
+      <fieldset id="fields">
+        <label for="address">Listen on</label>
+        <select id="address">
+          <option value="127.0.0.1">127.0.0.1 · IPv4 loopback</option>
+          <option value="::1">::1 · IPv6 loopback</option>
+          <option value="unix">Unix socket only</option>
+        </select>
+        <div id="portField">
+          <label for="number">TCP port</label>
+          <input
+            id="number"
+            type="number"
+            min="0"
+            max="65535"
+            step="1"
+            required
+          />
+          <p>Use 0 to choose a free port at startup.</p>
+        </div>
+        <label class="check"
+          ><input type="checkbox" id="require" />Require a session token</label
+        >
+        <p>
+          Each start generates a new token for both TCP and Unix clients.
+          Pairing is always required.
+        </p>
+      </fieldset>
+      <p id="saveError" role="alert"></p>
+      <div class="actions">
+        <button type="button" id="reset">Defaults</button
+        ><button class="primary" id="save">Save changes</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="secret" aria-labelledby="secretTitle">
+    <h2 id="secretTitle">Session token</h2>
+    <p>
+      Use this value for BRIDGE_TOKEN in your local client. It expires when you
+      stop the server.
+    </p>
+    <textarea
+      readonly
+      rows="4"
+      aria-label="Session token"
+      id="value"
+      spellcheck="false"
+    ></textarea>
+    <div class="actions">
+      <button id="hide">Done</button
+      ><button class="primary" id="selectToken">Select token</button>
+    </div>
+  </dialog>
+  <script src="panel.js"></script>
+</html>

@@ -1,0 +1,23 @@
+{
+  "name": "browser-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && node scripts/build.mjs && cargo build --workspace --release --locked",
+    "test": "npm run build && cargo test --workspace --locked && node --test test/*.test.mjs && python test/host.py",
+    "verify": "python test/browser.py",
+    "package": "npm run build && node scripts/package.mjs",
+    "test:panel": "node test/panel.mjs",
+    "benchmark": "python test/browser.py chrome-test benchmark"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.3.10",
+    "axe-core": "^4.14.1",
+    "esbuild": "^0.28.2",
+    "playwright": "^1.66.0",
+    "prettier": "^3.10.3",
+    "typescript": "^7.0.2",
+    "web-ext": "^10.10.0"
+  }
+}
