@@ -112,6 +112,7 @@ class Tests(unittest.TestCase):
 
     def test_loopback_defaults(self):
         p, path, address = self.configured()
+        self.assertFalse(path.with_suffix(".token").exists())
         self.assertTrue(address.startswith("127.0.0.1:"))
         s, f, hello = self.tcp(address)
         self.assertFalse(hello["tokenRequired"])
@@ -125,13 +126,27 @@ class Tests(unittest.TestCase):
             ).encode()
             + b"\n"
         )
-        self.assertEqual(json.loads(f.readline())["method"], "pair")
+        self.assertEqual(json.loads(f.readline())["method"], "paired")
         request = read(p)
+        self.assertEqual(request["type"], "pair")
         self.assertEqual(request["transport"], "TCP")
-        # A connection and a matching code alone do not grant page access.
         s.sendall(b"{}\n")
+        self.assertEqual(
+            json.loads(f.readline())["error"]["message"], "INVALID_REQUEST"
+        )
+        s.shutdown(socket.SHUT_RDWR)
         self.assertEqual(read(p)["type"], "gone")
         self.assertEqual(f.readline(), b"")
+        # A tokenless connection string also selects this instance.
+        with sp.Popen(
+            [CLI, "session", f"{address}/{path.stem}"], env=self.env,
+            stdin=sp.PIPE, stdout=sp.PIPE,
+        ) as c:
+            self.assertEqual(read(p)["type"], "pair")
+            self.assertEqual(json.loads(c.stdout.readline())["method"], "paired")
+            c.stdin.close()
+            self.assertEqual(c.wait(2), 0)
+            self.assertEqual(read(p)["type"], "gone")
         self.stop(p, path)
         with self.assertRaises(OSError):
             self.tcp(address)
@@ -141,38 +156,52 @@ class Tests(unittest.TestCase):
 
         token = secrets.token_hex(32)
         p, path, address = self.configured(token=token)
+        token_path = path.with_suffix(".token")
+        self.assertTrue(token_path.is_file())
+        self.assertEqual(token_path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(token_path.read_text(), token)
         doctor = sp.check_output([CLI, "doctor"], env=self.env)
         self.assertNotIn(token.encode(), doctor)
         self.assertEqual(json.loads(doctor)["addresses"][path.stem], address)
         for transport in [{}, {"BRIDGE_ADDR": address}]:
-            for configured in [{}, {"BRIDGE_TOKEN": secrets.token_hex(32)}]:
-                cmd = sp.run(
-                    [CLI, "session"],
-                    env={**self.env, **transport, **configured},
-                    capture_output=True,
-                    timeout=2,
-                )
-                self.assertNotEqual(cmd.returncode, 0)
-                self.assertFalse(cmd.stdout)
-                self.assertNotIn(token.encode(), cmd.stderr)
-            with sp.Popen(
+            # An explicit wrong token overrides the private runtime token.
+            cmd = sp.run(
                 [CLI, "session"],
-                env={**self.env, **transport, "BRIDGE_TOKEN": token},
-                stdin=sp.PIPE,
-                stdout=sp.PIPE,
+                env={**self.env, **transport, "BRIDGE_TOKEN": secrets.token_hex(32)},
+                capture_output=True,
+                timeout=2,
+            )
+            self.assertNotEqual(cmd.returncode, 0)
+            self.assertFalse(cmd.stdout)
+            self.assertNotIn(token.encode(), cmd.stderr)
+            # Same-account clients discover the runtime token automatically.
+            with sp.Popen(
+                [CLI, "session"], env={**self.env, **transport},
+                stdin=sp.PIPE, stdout=sp.PIPE,
             ) as c:
                 request = read(p)
                 self.assertEqual(request["type"], "pair")
-                self.assertEqual(
-                    json.loads(c.stdout.readline())["params"]["phrase"],
-                    request["phrase"],
-                )
-                post(p, {"type": "paired", "key": request["key"]})
-                self.assertEqual(json.loads(c.stdout.readline())["method"], "paired")
+                greeting = json.loads(c.stdout.readline())
+                self.assertEqual(greeting["method"], "paired")
+                self.assertEqual(greeting["params"]["phrase"], request["phrase"])
+                c.stdin.close()
+                self.assertEqual(c.wait(2), 0)
+                self.assertEqual(read(p)["type"], "gone")
+            with sp.Popen(
+                [CLI, "session"],
+                env={**self.env, **transport, "BRIDGE_TOKEN": token},
+                stdin=sp.PIPE, stdout=sp.PIPE,
+            ) as c:
+                request = read(p)
+                self.assertEqual(request["type"], "pair")
+                greeting = json.loads(c.stdout.readline())
+                self.assertEqual(greeting["method"], "paired")
+                self.assertEqual(greeting["params"]["phrase"], request["phrase"])
                 c.stdin.close()
                 self.assertEqual(c.wait(2), 0)
                 self.assertEqual(read(p)["type"], "gone")
         self.stop(p, path)
+        self.assertFalse(token_path.exists())
 
     def test_settings(self):
         p, path, address = self.configured(address="unix")
@@ -218,10 +247,8 @@ class Tests(unittest.TestCase):
     def test_pending_disconnect(self):
         p, path = self.ready()
         s, f = self.client(path)
-        f.readline()
+        self.assertEqual(json.loads(f.readline())["method"], "paired")
         pair = read(p)
-        post(p, {"type": "paired", "key": pair["key"]})
-        f.readline()
         request = {
             "jsonrpc": "2.0",
             "method": "page.wait",
@@ -309,19 +336,17 @@ class Tests(unittest.TestCase):
     def test_pairing(self):
         p, path = self.ready()
         s, f = self.client(path)
-        self.assertEqual(json.loads(f.readline())["method"], "pair")
+        self.assertEqual(json.loads(f.readline())["method"], "paired")
         a = read(p)
         self.assertEqual(a["type"], "pair")
         _, busy = self.client(path)
         self.assertEqual(json.loads(busy.readline())["error"]["message"], "BUSY")
-        s.sendall(b"{}\n")
+        s.shutdown(socket.SHUT_RDWR)
         self.assertEqual(read(p)["type"], "gone")
         s, f = self.client(path)
-        f.readline()
+        self.assertEqual(json.loads(f.readline())["method"], "paired")
         key = read(p)["key"]
         self.assertNotEqual(key, a["key"])
-        post(p, {"type": "paired", "key": key})
-        self.assertEqual(json.loads(f.readline())["method"], "paired")
         q = {"jsonrpc": "2.0", "id": "1", "method": "browser.status", "params": {}}
         for bad in [
             b"bad",
@@ -342,13 +367,52 @@ class Tests(unittest.TestCase):
         self.stop(p, path)
         self.assertEqual(f.readline(), b"")
 
+    def test_pipelined_requests(self):
+        p, path = self.ready()
+        s, f = self.client(path)
+        self.assertEqual(json.loads(f.readline())["method"], "paired")
+        key = read(p)["key"]
+        q1 = {"jsonrpc": "2.0", "id": "p1", "method": "browser.status", "params": {}}
+        q2 = {
+            "jsonrpc": "2.0",
+            "id": "p2",
+            "method": "page.wait",
+            "params": {"text": "Books"},
+        }
+        s.sendall(json.dumps(q1).encode() + b"\n")
+        s.sendall(json.dumps(q2).encode() + b"\n")
+        forwarded = [read(p), read(p)]
+        self.assertEqual([e["body"]["id"] for e in forwarded], ["p1", "p2"])
+        # A duplicate id is rejected while the first copy is still outstanding.
+        s.sendall(json.dumps(q1).encode() + b"\n")
+        busy = json.loads(f.readline())
+        self.assertEqual((busy["id"], busy["error"]["message"]), ("p1", "BUSY"))
+        post(
+            p,
+            {
+                "type": "reply",
+                "key": key,
+                "body": {"jsonrpc": "2.0", "id": "p2", "result": {"found": True}},
+            },
+        )
+        post(
+            p,
+            {
+                "type": "reply",
+                "key": key,
+                "body": {"jsonrpc": "2.0", "id": "p1", "result": {"shared": True}},
+            },
+        )
+        replies = {json.loads(f.readline())["id"]: True, json.loads(f.readline())["id"]: True}
+        self.assertEqual(set(replies), {"p1", "p2"})
+        self.stop(p, path)
+        self.assertEqual(f.readline(), b"")
+
     def test_stalled_transfer(self):
         p, path = self.ready()
         s, f = self.client(path)
-        f.readline()
+        self.assertEqual(json.loads(f.readline())["method"], "paired")
         key = read(p)["key"]
-        post(p, {"type": "paired", "key": key})
-        f.readline()
         q = {
             "jsonrpc": "2.0",
             "id": "unicode",
@@ -380,7 +444,7 @@ class Tests(unittest.TestCase):
             p.stdin.flush()
             if size == 262144:
                 s, f = self.client(path)
-                self.assertEqual(json.loads(f.readline())["method"], "pair")
+                self.assertEqual(json.loads(f.readline())["method"], "paired")
                 self.assertEqual(read(p)["type"], "pair")
         p.wait(2)
         self.assertFalse(path.exists())

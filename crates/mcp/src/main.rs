@@ -4,18 +4,25 @@ use serde_json::{Value, json};
 use std::io::{self, BufRead};
 fn list() -> Value {
     let mut tools = vec![
-        json!({"name":"bridge_connect","description":"Request a connection. Show the phrase to the user for confirmation in the extension.","inputSchema":{"type":"object","properties":{"instance":{"type":"string"}},"additionalProperties":false}}),
+        json!({"name":"bridge_connect","description":"Connect to a Browser Bridge instance label or token@host:port/session connection string.","inputSchema":{"type":"object","properties":{"instance":{"type":"string"}},"additionalProperties":false}}),
     ];
     for (method, params) in METHODS.as_object().unwrap() {
         let mut props = json!({});
         let mut required = vec![];
         for (k, t) in params.as_object().unwrap() {
-            if t != "optional-number" {
-                required.push(k)
+            match t.as_str() {
+                Some("string" | "text" | "base64") => {
+                    required.push(k);
+                    props[k] = json!({"type":"string"});
+                }
+                Some("optional-number") => props[k] = json!({"type":"integer"}),
+                _ => {
+                    required.push(k);
+                    props[k] = json!({"type":"integer"});
+                }
             }
-            props[k] = json!({"type":if t=="string"{"string"}else{"integer"}});
         }
-        tools.push(json!({"name":method.replace('.',"_"),"description":format!("Request {method} through the supervised browser panel. Use only user-approved content."),"inputSchema":{"type":"object","properties":props,"required":required,"additionalProperties":false}}));
+        tools.push(json!({"name":method.replace('.',"_"),"description":format!("Run {method} on the shared browser tab."),"inputSchema":{"type":"object","properties":props,"required":required,"additionalProperties":false}}));
     }
     json!({"tools":tools})
 }

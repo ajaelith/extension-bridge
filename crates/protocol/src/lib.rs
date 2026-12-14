@@ -61,6 +61,17 @@ pub fn valid(q: &Value) -> bool {
                 .get(k)
                 .and_then(Value::as_str)
                 .is_some_and(|v| !v.is_empty() && v.len() <= 2048),
+            Some("text") => p
+                .get(k)
+                .and_then(Value::as_str)
+                .is_some_and(|v| !v.is_empty() && v.len() <= 65536),
+            Some("base64") => p.get(k).and_then(Value::as_str).is_some_and(|v| {
+                !v.is_empty()
+                    && v.len() <= 131072
+                    && v.len() % 4 == 0
+                    && v.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/' || b == b'=')
+            }),
             Some("number") => p
                 .get(k)
                 .and_then(Value::as_i64)

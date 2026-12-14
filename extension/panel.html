@@ -70,10 +70,6 @@
         <code id="endpoint"></code><span id="auth"></span>
       </div>
     </section>
-    <div id="instance" hidden>
-      <span>Instance <code id="label"></code></span
-      ><button class="link" id="reveal" hidden>View token</button>
-    </div>
     <p id="notice" role="status"></p>
     <section id="off">
       <h2>Start a session</h2>
@@ -84,11 +80,18 @@
         </li>
         <li>
           <strong>Connect your client</strong>
-          <p>Check the pairing code in both places.</p>
+          <p>
+            <span id="connectHint"
+              >Connections are accepted automatically.</span
+            >
+          </p>
         </li>
         <li>
           <strong>Share a tab</strong>
-          <p>Review each action before it runs.</p>
+          <p>
+            The connected client can read and operate the shared page without
+            further prompts.
+          </p>
         </li>
       </ol>
     </section>
@@ -97,39 +100,31 @@
       <h2>Waiting for a client</h2>
       <p>Open your MCP client or run this command in a terminal.</p>
       <code id="command"></code>
-      <p id="tokenHint">Set BRIDGE_TOKEN in the client environment first.</p>
+      <p id="tokenHint">
+        The connection string carries the token. Local clients can also read it
+        from the private runtime directory.
+      </p>
     </section>
-    <section id="pair" hidden>
-      <small id="connection">Connection request</small>
-      <h2>Check the pairing code</h2>
-      <code id="phrase"></code>
-      <p>Connect only if this matches your local client.</p>
-      <div class="actions">
-        <button id="reject">Decline</button
-        ><button class="primary" id="confirm">Connect</button>
-      </div>
-    </section>
+    <div id="sessions" hidden>
+      <label for="session" id="sessionCount">Sessions</label>
+      <select id="session" aria-describedby="sessionHint"></select>
+      <p id="sessionHint" role="status"></p>
+    </div>
     <section id="client" hidden>
       <div class="row">
         <strong class="status"
           ><i></i><span id="clientName">Client connected</span></strong
         ><button class="link" id="disconnect">Disconnect</button>
       </div>
+    </section>
+    <section id="shared" hidden>
+      <small>Shared tab</small>
       <div class="row tab">
         <span id="origin"></span
         ><button id="share" class="primary">Share this tab</button
         ><button id="unshare">Unshare</button>
       </div>
-    </section>
-    <section id="review" hidden>
-      <small>Review request</small>
-      <h2 id="method"></h2>
-      <p id="details"></p>
-      <div id="preview"></div>
-      <div class="actions">
-        <button id="deny">Deny</button
-        ><button class="primary" id="allow">Allow once</button>
-      </div>
+      <p id="sharedHint" role="status"></p>
     </section>
     <footer id="footer">
       Closing this panel keeps the server running.<br />Use the switch above to
@@ -173,8 +168,21 @@
           ><input type="checkbox" id="require" />Require a session token</label
         >
         <p>
-          Each start generates a new token for both TCP and Unix clients.
-          Pairing is always required.
+          A fresh random token is generated on each start. Local clients on this
+          account read it from the private runtime directory.
+        </p>
+        <label for="maxSessions">Maximum concurrent sessions</label>
+        <input
+          id="maxSessions"
+          type="number"
+          min="1"
+          max="8"
+          step="1"
+          required
+        />
+        <p>
+          1–8 across TCP and Unix. Connections are accepted automatically, so
+          every client counts toward the limit.
         </p>
       </fieldset>
       <p id="saveError" role="alert"></p>
@@ -183,24 +191,6 @@
         ><button class="primary" id="save">Save changes</button>
       </div>
     </form>
-  </dialog>
-  <dialog id="secret" aria-labelledby="secretTitle">
-    <h2 id="secretTitle">Session token</h2>
-    <p>
-      Use this value for BRIDGE_TOKEN in your local client. It expires when you
-      stop the server.
-    </p>
-    <textarea
-      readonly
-      rows="4"
-      aria-label="Session token"
-      id="value"
-      spellcheck="false"
-    ></textarea>
-    <div class="actions">
-      <button id="hide">Done</button
-      ><button class="primary" id="selectToken">Select token</button>
-    </div>
   </dialog>
   <script src="panel.js"></script>
 </html>

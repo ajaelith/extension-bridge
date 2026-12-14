@@ -1,4 +1,4 @@
-// Both local transports feed the same single-client approval queue.
+// Both local transports feed the same session pool.
 use super::{Peer, write_peer};
 use bridge_protocol::{confirmed, error, nonce};
 use serde_json::{Value, json};
@@ -10,11 +10,19 @@ use tokio::{
 };
 
 pub struct Config {
+    pub max_sessions: usize,
     pub listener: Option<TcpListener>,
     pub token: Option<Arc<str>>,
 }
 impl Config {
     pub async fn open(hello: &Value) -> Result<Self, &'static str> {
+        let max_sessions = match hello.get("maxSessions") {
+            None => 1,
+            Some(v) => v
+                .as_u64()
+                .filter(|n| (1..=8).contains(n))
+                .ok_or("SETTINGS")? as usize,
+        };
         let address = match hello.get("address") {
             None => "127.0.0.1",
             Some(v) => v.as_str().ok_or("SETTINGS")?,
@@ -43,7 +51,11 @@ impl Config {
             }
             Some(TcpListener::bind((ip, port)).await.map_err(|_| "BIND")?)
         };
-        Ok(Self { listener, token })
+        Ok(Self {
+            listener,
+            token,
+            max_sessions,
+        })
     }
     pub async fn accept(&self) -> io::Result<TcpStream> {
         let Some(server) = &self.listener else {

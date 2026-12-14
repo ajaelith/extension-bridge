@@ -5,11 +5,25 @@
   "tabs.create": { "url": "string" },
   "tabs.close": {},
   "page.navigate": { "url": "string" },
+  "page.back": {},
+  "page.forward": {},
+  "page.reload": {},
   "page.snapshot": { "offset": "optional-number" },
+  "page.text": {},
+  "page.html": {},
   "page.screenshot": {},
-  "page.wait": { "text": "string" },
+  "page.wait": { "text": "text", "timeout": "optional-number" },
+  "page.eval": { "code": "text" },
   "page.select": { "ref": "string", "value": "string" },
-  "page.fill": { "ref": "string", "value": "string" },
+  "page.fill": { "ref": "string", "value": "text" },
   "page.click": { "ref": "string" },
-  "page.scroll": { "dy": "number" }
+  "page.hover": { "ref": "string" },
+  "page.key": { "key": "string" },
+  "page.scroll": { "dy": "number" },
+  "page.upload": {
+    "ref": "string",
+    "name": "string",
+    "type": "string",
+    "data": "base64"
+  }
 }

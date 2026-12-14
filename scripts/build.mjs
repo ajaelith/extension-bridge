@@ -14,7 +14,7 @@ for (const firefox of [false, true]) {
     manifest_version: 3,
     version: "0.1.0",
     name: "Browser Bridge",
-    description: "Review requests from a local client on a shared tab.",
+    description: "Control a shared browser tab from local agents.",
     icons,
     action: { default_title: "Browser Bridge", default_icon: icons },
     commands: {
@@ -27,6 +27,7 @@ for (const firefox of [false, true]) {
       "scripting",
       ...(firefox ? [] : ["sidePanel"]),
     ],
+    host_permissions: ["<all_urls>"],
     incognito: "not_allowed",
     ...(firefox
       ? {

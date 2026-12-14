@@ -331,28 +331,6 @@ li p {
   margin-top: 10px;
   padding-top: 12px;
 }
-#review {
-  border-color: color-mix(in srgb, var(--accent) 40%, var(--rule));
-}
-#details {
-  white-space: pre-wrap;
-  unicode-bidi: plaintext;
-  font-size: 14px;
-  max-height: 120px;
-  overflow: auto;
-}
-#preview:not(:empty) {
-  margin-top: 10px;
-  max-height: clamp(125px, 23vh, 285px);
-  overflow: auto;
-  font-size: 13px;
-}
-#preview button {
-  background: var(--soft);
-  color: var(--accent);
-  margin-bottom: 6px;
-}
-#preview label,
 .check {
   display: flex;
   align-items: baseline;
@@ -362,19 +340,9 @@ li p {
   border-top: 1px solid var(--rule);
   cursor: pointer;
 }
-#preview label:has(:checked) {
-  background: var(--soft);
-}
 input[type="checkbox"] {
   accent-color: #006757;
   flex: none;
-}
-canvas {
-  width: 100%;
-  display: block;
-  touch-action: none;
-  cursor: crosshair;
-  margin-top: 6px;
 }
 .actions {
   display: grid;
@@ -437,9 +405,6 @@ textarea {
     padding: 12px;
     margin-bottom: 10px;
   }
-  #preview:not(:empty) {
-    max-height: 130px;
-  }
   .meta {
     padding-top: 6px;
     margin-top: 6px;
@@ -456,17 +421,14 @@ textarea {
     background: ButtonText;
   }
 }
-#preview:not(:empty):has(canvas) {
-  max-height: none;
-  overflow: visible;
+
+#sessions {
+  margin: 0 4px 12px;
 }
-canvas:focus-visible {
-  outline-offset: -3px;
+#sessions select {
+  margin-top: 5px;
+  text-overflow: ellipsis;
 }
-output {
-  display: block;
-  padding: 5px 0;
-  text-align: center;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
+#sessionHint:empty {
+  display: none;
 }

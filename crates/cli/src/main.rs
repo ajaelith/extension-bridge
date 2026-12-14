@@ -15,7 +15,6 @@ fn main() -> io::Result<()> {
         Some("session") => {
             let mut c = Client::open(args.next().as_deref())?;
             println!("{}", c.greeting);
-            println!("{}", c.pair()?);
             for line in io::stdin().lock().lines() {
                 let q = serde_json::from_str::<Value>(&line?).unwrap_or_default();
                 println!("{}", c.call(&q)?);

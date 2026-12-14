@@ -28,13 +28,24 @@ try {
       window.fixture = {
         state: "Off",
         notice: "",
-        phrase: "",
         loaded: true,
-        settings: { address: "127.0.0.1", port: 0, auth: false },
-        sessionToken: "",
+        settings: {
+          address: "127.0.0.1",
+          port: 0,
+          auth: true,
+          maxSessions: 1,
+        },
+        connection: "",
         label: "",
         share: "",
+        url: "",
+        ready: false,
+        paired: false,
+        canShare: false,
         transport: "TCP",
+        code: "",
+        clients: [],
+        client: "",
       };
       window.sent = [];
       window.chrome ??= {};
@@ -91,114 +102,117 @@ try {
     await audit("off");
     await page.getByRole("button", { name: "Listener settings" }).click();
     await audit("settings");
+    assert.equal(await page.locator("#require").isChecked(), true);
+    assert.equal(await page.locator("#maxSessions").inputValue(), "1");
+    assert.equal(await page.locator("#confirmConnection").count(), 0);
     await page.locator("#number").fill("65536");
     await page.locator("#save").click();
     assert(!(await page.evaluate(() => sent.some((m) => m.action === "save"))));
     await page.locator("#number").fill("18080");
-    await page.locator("#require").check();
+    await page.locator("#maxSessions").fill("9");
+    await page.locator("#save").click();
+    assert(!(await page.evaluate(() => sent.some((m) => m.action === "save"))));
+    await page.locator("#maxSessions").fill("2");
+    await page.locator("#require").uncheck();
     await page.locator("#save").click();
     assert.deepEqual(await page.evaluate(() => sent.at(-1)), {
       action: "save",
-      settings: { address: "127.0.0.1", port: 18080, auth: true },
+      settings: {
+        address: "127.0.0.1",
+        port: 18080,
+        auth: false,
+        maxSessions: 2,
+      },
     });
     await page.evaluate(() => receive({ saved: true }));
+    const connection = "a".repeat(64) + "@127.0.0.1:18080/1234567890abcdef";
     await render({
       state: "Ready",
       label: "1234567890abcdef",
       endpoint: "127.0.0.1:18080",
-      settings: { address: "127.0.0.1", port: 18080, auth: true },
-      sessionToken: "a".repeat(64),
+      connection,
+      settings: {
+        address: "127.0.0.1",
+        port: 18080,
+        auth: true,
+        maxSessions: 2,
+      },
     });
     await audit("waiting");
-    await page.locator("#reveal").click();
-    assert.equal((await page.locator("#value").inputValue()).length, 64);
-    await page.locator("#hide").click();
-    await page.waitForFunction(
-      () => document.querySelector("#value").value === "",
-    );
-    await render({ phrase: "1234abcd" });
-    await audit("pair");
-    await render({
+    assert.equal(await page.locator("#endpoint").textContent(), connection);
+    assert((await page.locator("#command").textContent()).includes(connection));
+    assert.equal(await page.locator("#reveal").count(), 0);
+    const first = {
+      key: "a",
+      code: "1234abcd",
+      transport: "TCP",
       paired: true,
+    };
+    const second = {
+      key: "b",
+      code: "56ab78cd",
+      transport: "Unix",
+      paired: true,
+    };
+    await render({
+      state: "Ready",
       phrase: "",
+      clients: [],
+      client: "",
+      paired: false,
+      canShare: true,
+      share: "",
+      url: "",
+      ready: false,
+    });
+    await audit("preshare");
+    assert.equal(await page.locator("#shared").isVisible(), true);
+    assert.equal(await page.locator("#share").isVisible(), true);
+    assert.equal(await page.locator("#unshare").isVisible(), false);
+    await page.locator("#share").click();
+    assert.deepEqual(await page.evaluate(() => sent.at(-1)), {
+      action: "share",
+    });
+    await render({
+      state: "Ready",
+      paired: true,
       share: "https://catalog.example",
-      request: {
-        token: "one",
-        method: "page.snapshot",
-        params: {},
-        info: {
-          controls: [{ kind: "button", label: "Select" }],
-          lines: ["White space", "<strong>Plain text</strong>"],
-        },
-      },
+      url: "https://catalog.example/page",
+      ready: true,
+      canShare: true,
+      clients: [first, second],
+      client: first.key,
+      code: first.code,
     });
-    await audit("share");
-    assert.equal(await page.locator("#preview strong").count(), 0);
-    await page.locator("input.lines").last().check();
-    await page.locator("#allow").click();
-    assert.deepEqual(await page.evaluate(() => sent.at(-1).lines), [1]);
-    await render({
-      request: {
-        token: "two",
-        method: "page.select",
-        params: { value: "Books" },
-        info: { label: "Category" },
-      },
-    });
-    await audit("review");
-    const image = await page.evaluate(() => {
-      const c = document.createElement("canvas");
-      c.width = 320;
-      c.height = 160;
-      c.getContext("2d").fillRect(0, 0, 320, 160);
-      return c.toDataURL("image/jpeg");
-    });
-    await render({
-      request: { token: "three", method: "page.screenshot", params: {}, image },
-    });
-    await page.locator("canvas").waitFor();
-    await page.waitForFunction(
-      () => !document.querySelector("#allow").disabled,
+    await audit("shared");
+    assert.equal(
+      await page.locator("#origin").textContent(),
+      "https://catalog.example",
     );
-    await audit("crop");
-    assert(
-      await page
-        .locator("#allow")
-        .evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight + 1),
-      "Approval must be visible after the screenshot finishes loading",
-    );
-    assert(
-      await page
-        .locator("#preview")
-        .evaluate((el) => el.scrollHeight <= el.clientHeight + 1),
-      "Keep the entire crop and its instructions in a single scroll area",
-    );
-    const area = page.locator("canvas");
-    await area.press("=");
-    assert.equal(await page.locator("output").textContent(), "272 × 136 px");
-    await area.press("ArrowRight");
-    await area.press("Escape");
-    assert.equal(await page.locator("output").textContent(), "320 × 160 px");
-    await area.evaluate((el) => el.scrollIntoView({ block: "center" }));
-    const r = await area.boundingBox();
-    await page.mouse.move(r.x + r.width / 2 - 40, r.y + r.height / 2 - 20);
-    await page.mouse.down();
-    await page.mouse.move(r.x + r.width / 2 + 40, r.y + r.height / 2 + 20);
-    await page.mouse.up();
-    await page.locator("#allow").click();
-    const dims = await page.evaluate(async () => {
-      const crop = new Image();
-      crop.src = sent.at(-1).image;
-      await crop.decode();
-      return [crop.width, crop.height];
+    assert.equal(await page.locator("#share").isVisible(), false);
+    assert.equal(await page.locator("#unshare").isVisible(), true);
+    await page.locator("#session").selectOption("b");
+    assert.deepEqual(await page.evaluate(() => sent.at(-1)), {
+      action: "select",
+      client: "a",
+      key: "b",
     });
-    assert(dims[0] > 0 && dims[0] < 320 && dims[1] > 0 && dims[1] < 160);
-
+    await page.locator("#unshare").click();
+    assert.deepEqual(await page.evaluate(() => sent.at(-1)), {
+      action: "unshare",
+      client: "a",
+    });
+    await page.locator("#disconnect").click();
+    assert.deepEqual(await page.evaluate(() => sent.at(-1)), {
+      action: "disconnect",
+      client: "a",
+    });
     await render({
       state: "Off",
-      sessionToken: "",
+      connection: "",
       paired: false,
-      request: null,
+      share: "",
+      canShare: false,
       notice: "Address unavailable. Choose a different port in settings.",
     });
     await audit("error");

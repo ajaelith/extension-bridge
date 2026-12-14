@@ -35,9 +35,11 @@ if browser not in ["chrome", "chromium", "chrome-test", "firefox"] or sys.argv[
     ["profiles"],
     ["benchmark"],
     ["settings"],
+    ["sessions"],
+    ["pipeline"],
 ):
     raise SystemExit(
-        "Use browser.py [chrome|chromium|chrome-test|firefox] [pi|edge|lifecycle|profiles|benchmark|settings]"
+        "Use browser.py [chrome|chromium|chrome-test|firefox] [pi|edge|lifecycle|profiles|benchmark|settings|sessions|pipeline]"
     )
 if not __debug__:
     raise SystemExit("Run verification with assertions enabled")
@@ -89,6 +91,15 @@ d = display.Display(env["DISPLAY"])
 
 def pause(t=0.4):
     time.sleep(t)
+
+
+def wait_until(condition, timeout=3):
+    end = time.time() + timeout
+    while time.time() < end:
+        if condition():
+            return True
+        time.sleep(0.05)
+    return condition()
 
 
 def key(*names):
@@ -249,8 +260,8 @@ def sock():
     return list((tmp / "run" / "browser-bridge").glob("*.sock"))
 
 
-def receive():
-    assert select.select([agent.stdout], [], [], 6)[0], "client timed out"
+def receive(timeout=6):
+    assert select.select([agent.stdout], [], [], timeout)[0], "client timed out"
     line = agent.stdout.readline()
     assert line, "client disconnected"
     return json.loads(line)
@@ -289,18 +300,15 @@ def connect(mode):
         assert receive()["result"]["capabilities"] == {"tools": {}}
         send({"method": "notifications/initialized"})
         send({"method": "tools/list", "id": 1})
-        assert len(receive()["result"]["tools"]) == 14
+        assert len(receive()["result"]["tools"]) == len(json.loads((root / "protocol/methods.json").read_text())) + 1
         send({"method": "tools/call", "params": {"name": "bridge_connect"}, "id": 2})
         greet = json.loads(receive()["result"]["content"][0]["text"])
     else:
         greet = receive()
-    assert greet["method"] == "pair" and len(greet["params"]["phrase"]) == 8
-    shot("pair")
+    assert greet["method"] == "paired" and len(greet["params"]["phrase"]) == 8
+    shot("connected")
     click(*primary())
-    if not mcp:
-        assert receive()["method"] == "paired"
-    click(*primary())
-    pause(0.5)
+    pause(0.8)
     print(mode, "paired, shared", flush=True)
 
 
@@ -322,8 +330,8 @@ def request(method, params={}):
         send({"method": method, "params": params, "id": str(serial)})
 
 
-def result():
-    r = receive()
+def result(timeout=6):
+    r = receive(timeout)
     assert str(r["id"]) == str(serial)
     if mcp:
         content = r["result"]["content"][0]
@@ -335,15 +343,16 @@ def result():
     return r["result"]
 
 
-def run(method, params={}, deny=False):
+def run(method, params={}):
     request(method, params)
-    if method == "page.snapshot":
-        click(*locate((224, 241, 239), toggle[1] + 80))
-    x, y = primary()
-    if deny:
-        x = 62 if browser == "firefox" else 1140
-    click(x, y)
     return result()
+
+
+def image(name="shot"):
+    import base64
+
+    data = base64.b64decode(run("page.screenshot")["image"], validate=True)
+    return Image.open(io.BytesIO(data))
 
 
 def doctor():
@@ -390,10 +399,6 @@ def benchmark():
         any("Ocean Atlas" in line and "Books" in line for line in initial["lines"]),
     )
     assert run("page.navigate", {"url": url + "tasks"})["dispatched"]
-    pause(0.65)
-    panel()
-    click(*primary())
-    pause(0.6)
     snap = run("page.snapshot")
     verify("kimi.navigate", "Practice tasks" in snap["lines"])
     nodes = {i["label"]: i["ref"] for i in snap["controls"]}
@@ -404,29 +409,65 @@ def benchmark():
     for value in ["Betty", "Ferne", "Helli"]:
         prior = len(events)
         run("page.select", {"ref": nodes["Destination"], "value": value})
-        verify("choose-list." + value, events[prior:] == ["chose " + value])
+        verify(
+            "choose-list." + value,
+            wait_until(lambda p=prior, v=value: events[p:] == ["chose " + v]),
+        )
     for value in ["Ignacio", "Marcella", "北斗星 ✨"]:
         prior = len(events)
         run("page.fill", {"ref": nodes["Name"], "value": value})
-        verify("enter-text." + value, events[prior:] == ["entered " + value])
+        verify(
+            "enter-text." + value,
+            wait_until(lambda p=prior, v=value: events[p:] == ["entered " + v]),
+        )
     for label in ["Ok", "no", "okay"]:
         prior = len(events)
         run("page.click", {"ref": nodes[label]})
-        verify("click-button." + label, events[prior:] == ["clicked " + label])
+        verify(
+            "click-button." + label,
+            wait_until(lambda p=prior, l=label: events[p:] == ["clicked " + l]),
+        )
     prior = len(events)
     for label in ["ONE", "TWO"]:
         run("page.click", {"ref": nodes[label]})
-    verify("click-button-sequence", events[prior:] == ["clicked ONE", "clicked TWO"])
-    verify("kimi.read-after-change", "clicked TWO" in run("page.snapshot")["lines"])
-    import base64
-
-    img = Image.open(
-        io.BytesIO(base64.b64decode(run("page.screenshot")["image"], validate=True))
+    verify(
+        "click-button-sequence",
+        wait_until(lambda: events[prior:] == ["clicked ONE", "clicked TWO"]),
     )
-    img.load()
+    verify("kimi.read-after-change", "clicked TWO" in run("page.snapshot")["lines"])
+    img = image()
     verify(
         "kimi.screenshot", img.width > 600 and img.height > 400 and img.format == "JPEG"
     )
+    verify("kimi.text", "Practice tasks" in run("page.text")["text"])
+    verify("kimi.html", "<h1>Practice tasks</h1>" in run("page.html")["html"])
+    verify(
+        "kimi.eval",
+        run(
+            "page.eval",
+            {"code": "return {title: document.title, future: await Promise.resolve(7)}"},
+        )
+        == {"title": "Local task set", "future": 7},
+    )
+    nodes = {i["label"]: i["ref"] for i in run("page.snapshot")["controls"]}
+    assert run("page.fill", {"ref": nodes["Name"], "value": "Ada"})["value"] == "Ada"
+    run("page.key", {"key": "m"})
+    verify(
+        "kimi.keyboard",
+        run("page.eval", {"code": "return document.querySelector('input').value"})
+        == "Adam",
+    )
+    verify(
+        "kimi.hover",
+        run("page.hover", {"ref": nodes["Ok"]})["label"] == "Ok",
+    )
+    verify(
+        "kimi.wait-timeout",
+        run("page.wait", {"text": "absent text", "timeout": 250})["found"] is False,
+    )
+    assert run("page.navigate", {"url": url})["dispatched"]
+    assert run("page.back")["dispatched"]
+    verify("kimi.history", "Practice tasks" in run("page.snapshot")["lines"])
     print("Benchmarked", len(report["cases"]), "cases")
     agent.stdin.close()
     agent.wait(3)
@@ -436,47 +477,68 @@ def benchmark():
 
 
 def catalog(mode):
+    import base64
+
     connect(mode)
     request("browser.status")
     assert result()["shared"], "share failed"
     snap = run("page.snapshot")
-    print("Approved controls", len(snap["controls"]), flush=True)
+    print("Controls", len(snap["controls"]), flush=True)
     controls = {v["label"]: v["ref"] for v in snap["controls"]}
-    assert "Password" not in controls
+    assert "Password" in controls and "Attachment" in controls
     params = {"ref": controls["Category"], "value": "Books"}
-    assert run("page.select", params, True) == "DENIED"
-    assert events == []
     assert run("page.select", params)["label"] == "Category"
-    assert events == ["select Books"]
+    assert wait_until(lambda: events == ["select Books"]), events
+    assert run("page.wait", {"text": "Showing books"})["found"]
     rows = run("page.snapshot")
     assert any("Ocean Atlas" in line for line in rows["lines"]) and not any(
         "Folk Songs" in line for line in rows["lines"]
     )
     print("Filtered", rows["lines"], flush=True)
     controls = {v["label"]: v["ref"] for v in rows["controls"]}
-    request("page.click", {"ref": controls["Duplicate"]})
-    assert result() == "AMBIGUOUS"
+    snap = rows
+    assert (
+        run("page.fill", {"ref": controls["Password"], "value": "s3cret"})["value"]
+        == "s3cret"
+    )
     assert (
         run("page.fill", {"ref": controls["Search"], "value": "Atlas"})["label"]
         == "Search"
     )
+    duplicates = [v for v in snap["controls"] if v["label"] == "Duplicate"]
+    assert len(duplicates) == 2
+    assert run("page.click", {"ref": duplicates[0]["ref"]})["label"] == "Duplicate"
     assert run("page.click", {"ref": controls["More"]})["label"] == "More"
-    assert events == ["select Books", "fill Atlas", "more"]
-    assert run("page.wait", {"text": "Showing books"})["found"]
+    assert wait_until(
+        lambda: events == ["select Books", "fill Atlas", "more"]
+    ), events
+    uploaded = run(
+        "page.upload",
+        {
+            "ref": controls["Attachment"],
+            "name": "note.txt",
+            "type": "text/plain",
+            "data": "aGVsbG8=",
+        },
+    )
+    assert uploaded["files"][0]["name"] == "note.txt"
+    assert wait_until(lambda: events[-1:] == ["upload note.txt 5"]), events
+    assert (
+        run("page.eval", {"code": "return document.querySelectorAll('table tr').length"})
+        >= 3
+    )
     click(700, 710)
     key("F4")
     pause()
-    import base64
-
     picture = run("page.screenshot")
     data = base64.b64decode(picture["image"], validate=True)
     Image.open(io.BytesIO(data)).verify()
     print(mode, "image verified", len(data), flush=True)
     assert len(data) > 262144
-    request("page.select", {"ref": controls["Category"], "value": "All"})
-    primary()
+    request("page.wait", {"text": "never appears", "timeout": 8000})
+    pause(0.5)
     click(*toggle)
-    assert not sock() and "select All" not in events
+    assert not sock()
     assert select.select([agent.stdout], [], [], 3)[0]
     if mcp:
         assert result() == "Disconnected"
@@ -484,7 +546,7 @@ def catalog(mode):
         assert not agent.stdout.readline()
     agent.stdin.close()
     agent.wait(4)
-    print(mode, "Stop cancelled pending change", flush=True)
+    print(mode, "Stop cancelled pending wait", flush=True)
 
 
 def settings_test():
@@ -501,11 +563,8 @@ def settings_test():
     key("Tab")
     key("Control_L", "a")
     typein(str(custom_port))
-    key("Tab")
-    key("space")
-    shot("protected")
-    key("Tab")
-    key("Tab")
+    for _ in range(4):
+        key("Tab")
     key("Return")
     pause()
     click(*toggle)
@@ -515,11 +574,11 @@ def settings_test():
     for extra in [{}, {"BRIDGE_ADDR": endpoint}]:
         command = sp.run(
             ["target/release/bridge", "session"],
-            env={**env, **extra},
+            env={**env, **extra, "BRIDGE_TOKEN": "00" * 32},
             capture_output=True,
             timeout=2,
         )
-        assert command.returncode and b"BRIDGE_TOKEN" in command.stderr, command.stderr
+        assert command.returncode and b"Token rejected" in command.stderr, command.stderr
     click(*settings)
     shot("locked")
     key("Escape")
@@ -530,17 +589,16 @@ def settings_test():
     key("End")
     key("Tab")
     key("space")
-    key("Tab")
-    key("Tab")
+    for _ in range(3):
+        key("Tab")
     key("Return")
     pause()
     click(*toggle)
     assert list(doctor()["addresses"].values()) == [None]
     click(*toggle)
     click(*settings)
-    key("Tab")
-    key("Tab")
-    key("Tab")
+    for _ in range(4):
+        key("Tab")
     key("Return")
     shot("defaults")
     key("Tab")
@@ -556,54 +614,203 @@ def settings_test():
     agent.stdin.close()
     agent.wait(3)
     assert not sock()
-    print("PASS fixed port, required token, Unix only, defaults and TCP approval")
+    print(
+        "PASS fixed port, required token, Unix only, defaults and automatic TCP connection"
+    )
+
+
+def session_tests():
+    from contextlib import ExitStack
+
+    def next_message(proc):
+        assert select.select([proc.stdout], [], [], 4)[0], "client timed out"
+        return json.loads(proc.stdout.readline())
+
+    def open_client(stack, tcp=False):
+        extra = (
+            {"BRIDGE_ADDR": next(iter(doctor()["addresses"].values()))} if tcp else {}
+        )
+        c = sp.Popen(
+            ["target/release/bridge", "session"],
+            env={**env, **extra},
+            stdin=sp.PIPE,
+            stdout=sp.PIPE,
+            stderr=sp.PIPE,
+            text=True,
+        )
+        stack.enter_context(c)
+        stack.callback(c.terminate)
+        return c
+
+    def busy(c):
+        assert c.wait(3) != 0 and "BUSY" in c.stderr.read()
+
+    def query(c, method="browser.status"):
+        c.stdin.write(
+            json.dumps(dict(id="same", method=method, params={}, jsonrpc="2.0")) + "\n"
+        )
+        c.stdin.flush()
+        return next_message(c)
+
+    def configure_limit():
+        click(toggle[0] + 6, toggle[1] - (68 if browser == "firefox" else 80))
+        for _ in range(4):
+            key("Tab")
+        key("Control_L", "a")
+        typein("2")
+        shot("limit")
+        key("Return")
+        pause()
+
+    with ExitStack() as stack:
+        click(*toggle)
+        first = open_client(stack)
+        assert next_message(first)["method"] == "paired"
+        assert not query(first)["result"]["shared"]
+        assert query(first, "page.snapshot")["error"]["message"] == "NO_SHARED_TAB"
+        busy(open_client(stack, True))
+        click(*toggle)
+        first.stdin.close()
+        first.wait(3)
+        configure_limit()
+        click(*toggle)
+        click(*primary())
+        pause(0.8)
+        a = open_client(stack)
+        greeting = next_message(a)
+        assert greeting["method"] == "paired"
+        assert query(a)["result"]["shared"]
+        b = open_client(stack, True)
+        second = next_message(b)
+        assert (
+            second["method"] == "paired"
+            and second["params"]["phrase"] != greeting["params"]["phrase"]
+        )
+        assert not query(b)["result"]["shared"]
+        assert query(b, "page.snapshot")["error"]["message"] == "NO_SHARED_TAB"
+        assert query(a)["result"]["shared"]
+        busy(open_client(stack))
+        shot("two-sessions")
+        a.stdin.close()
+        a.wait(3)
+        pause(0.4)
+        replacement = open_client(stack)
+        assert next_message(replacement)["method"] == "paired"
+        assert not query(replacement)["result"]["shared"]
+        assert not query(b)["result"]["shared"]
+        click(*toggle)
+        for c in (b, replacement):
+            c.stdin.close()
+            c.wait(3)
+        assert not sock()
+    print("PASS automatic connections, pre-connection share, shared limit, slot reuse, isolation")
 
 
 def edge_cases():
     click(*toggle)
     connect("cli")
     assert run("tabs.list")["origin"] == url.rstrip("/")
-    request("tabs.close")
-    assert result() == "DENIED"
     request("page.navigate", {"url": "about:blank"})
     assert result() == "INVALID_URL"
     snap = run("page.snapshot")
     controls = {v["label"]: v["ref"] for v in snap["controls"]}
-    request("page.click", {"ref": controls["More"]})
-    target = primary()
+    started = time.time()
+    request("page.click", {"ref": controls["Slow"]})
+    reply = result(timeout=20)
+    elapsed = time.time() - started
+    assert reply == "TIMEOUT", reply
+    assert elapsed < 30, elapsed
+    assert wait_until(lambda: "slow done" in events, 6)
+    events.clear()
     click(700, 690)
     key("F2")
     pause()
-    click(*target)
-    assert result() == "STALE_REF" and events == ["replaced"]
+    request("page.click", {"ref": controls["More"]})
+    assert result() == "STALE_REF" and wait_until(lambda: events == ["replaced"])
     assert run("page.scroll", {"dy": 150})["dy"] == 150
     assert run("tabs.create", {"url": url})["created"]
-    request("page.screenshot")
-    primary()
     key("Control_L", "Tab")
     pause()
-    assert result() == "CANCELLED"
-    request("browser.status")
-    assert not result()["shared"]
-    panel()
-    click(*primary())
-    pause()
+    assert run("page.scroll", {"dy": 10})["dy"] == 10
+    img = image()
+    img.load()
+    assert img.width > 600
+    assert run("page.navigate", {"url": url + "tasks"})["dispatched"]
+    assert "Practice tasks" in run("page.snapshot")["lines"]
+    assert run("page.back")["dispatched"]
+    assert "Sample catalog" in run("page.snapshot")["lines"]
+    assert run("page.forward")["dispatched"]
+    assert "Practice tasks" in run("page.snapshot")["lines"]
+    assert run("page.reload")["dispatched"]
+    assert "Practice tasks" in run("page.snapshot")["lines"]
+    assert run("page.text")["text"].count("Practice tasks") >= 1
+    assert "<h1>Practice tasks</h1>" in run("page.html")["html"]
+    assert run("page.eval", {"code": "return 6 * 7"}) == 42
     assert run("tabs.close")["dispatched"]
     pause()
-    panel()
-    click(*primary())
-    pause()
-    assert run("page.navigate", {"url": url})["dispatched"]
-    pause()
     request("browser.status")
     assert not result()["shared"]
+    panel()
+    pause()
+    click(*primary())
+    pause(0.8)
+    request("browser.status")
+    assert result()["shared"]
     click(*toggle)
     agent.stdin.close()
     agent.wait(4)
     assert not sock()
     print(
-        "PASS changed target, scroll, tab management, capture cancellation, navigation"
+        "PASS changed target, scroll, background tab, navigation history, tab management, eval"
     )
+
+
+def pipeline():
+    import hashlib
+    import hmac
+    import socket
+
+    click(*toggle)
+    click(*primary())
+    pause(0.8)
+    status = doctor()
+    label = status["instances"][0]
+    address = status["addresses"][label]
+    token = (tmp / "run" / "browser-bridge" / (label + ".token")).read_text().strip()
+    ip, port = address.rsplit(":", 1)
+    with socket.create_connection((ip.strip("[]"), int(port)), timeout=5) as raw:
+        f = raw.makefile("rb")
+        hello = json.loads(f.readline())
+        challenge = hello["params"]["challenge"]
+        proof = hmac.new(
+            token.encode(), challenge.encode(), hashlib.sha256
+        ).hexdigest()
+        raw.sendall(
+            json.dumps(
+                {
+                    "jsonrpc": "2.0",
+                    "method": "bridge.connect",
+                    "params": {"challenge": challenge, "proof": proof},
+                }
+            ).encode()
+            + b"\n"
+        )
+        assert json.loads(f.readline())["method"] == "paired"
+        for q in [
+            {"jsonrpc": "2.0", "id": "p1", "method": "browser.status", "params": {}},
+            {"jsonrpc": "2.0", "id": "p2", "method": "page.snapshot", "params": {}},
+        ]:
+            raw.sendall(json.dumps(q).encode() + b"\n")
+        got = {}
+        while len(got) < 2:
+            r = json.loads(f.readline())
+            got[r["id"]] = r
+        assert got["p1"]["result"]["shared"]
+        assert any("Ocean Atlas" in line for line in got["p2"]["result"]["lines"])
+        shot("pipeline")
+    click(*toggle)
+    assert not sock()
+    print("PASS two pipelined requests returned without loss", flush=True)
 
 
 def profiles():
@@ -677,8 +884,6 @@ def profiles():
             stdin=sp.PIPE,
             stdout=sp.PIPE,
         )
-        assert json.loads(peer.stdout.readline())["method"] == "pair"
-        click(*primary())
         assert json.loads(peer.stdout.readline())["method"] == "paired"
         click(*toggle)
         peer.stdin.close()
@@ -691,7 +896,7 @@ def profiles():
             stdout=sp.PIPE,
             stderr=sp.PIPE,
         ) as c:
-            assert json.loads(c.stdout.readline())["method"] == "pair"
+            assert json.loads(c.stdout.readline())["method"] == "paired"
             c.terminate()
         print("PASS independent browser instances, explicit selection and isolation")
     finally:
@@ -740,8 +945,6 @@ def lifecycle():
         ["target/release/bridge", "session"], env=env, stdout=sp.PIPE, stdin=sp.PIPE
     )
     try:
-        assert json.loads(agent.stdout.readline())["method"] == "pair"
-        click(*primary())
         assert json.loads(agent.stdout.readline())["method"] == "paired"
     finally:
         agent.stdin.close()
@@ -785,6 +988,10 @@ try:
     assert not sock()
     print("Toggle", toggle, flush=True)
     shot("off")
+    if "sessions" in sys.argv:
+        session_tests()
+    if "pipeline" in sys.argv:
+        pipeline()
     if "settings" in sys.argv:
         settings_test()
     if "benchmark" in sys.argv:
@@ -799,23 +1006,15 @@ try:
         from provider import start_pi
 
         click(*toggle)
+        click(*primary())
+        pause(0.8)
         agent, calls, model = start_pi(env, tmp, root)
-        pause(2)
-        click(*primary())
-        click(*primary())
-        for action in ["snapshot", "select", "snapshot"]:
-            if action == "snapshot":
-                click(*locate((224, 241, 239), toggle[1] + 80))
-            target = primary()
-            if action == "select":
-                shot("agent-review")
-            click(*target)
-        out = agent.communicate(timeout=10)[0]
+        out = agent.communicate(timeout=15)[0]
         print(out, calls, events)
         assert (
             agent.returncode == 0
             and "Verified Ocean Atlas" in out
-            and events == ["select Books"]
+            and wait_until(lambda: events == ["select Books"])
         )
         model.shutdown()
         click(*toggle)
